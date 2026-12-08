@@ -24,3 +24,7 @@ export const createWorkspaceRequest = async (payload: { name: string; code: stri
   const { data } = await apiClient.post<Workspace>('/workspaces', payload);
   return data;
 };
+
+export const deleteWorkspaceRequest = async (workspaceId: string) => {
+  await apiClient.delete(`/workspaces/${workspaceId}`);
+};

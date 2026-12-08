@@ -3,6 +3,10 @@ import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import { ArrowLeft, Loader2, Send, MessageSquare } from 'lucide-react';
 import { updateTaskRequest, getTasksRequest } from '../api/tasks';
 import type { Task, TaskStatus } from '../api/tasks';
+import { getAvatarUrl } from '../api/users';
+import { useSSE } from '../hooks/useSSE';
+import { deleteTaskRequest } from '../api/tasks';
+import { Trash2 } from 'lucide-react';
 import {
   getCommentsTreeRequest,
   createCommentRequest,
@@ -26,6 +30,27 @@ const STATUS_LABELS: Record<string, { label: string; color: string }> = {
   TODO: { label: 'К выполнению', color: 'bg-amber-100 text-amber-700' },
   IN_PROGRESS: { label: 'В процессе', color: 'bg-blue-100 text-blue-700' },
   DONE: { label: 'Готово', color: 'bg-green-100 text-green-700' },
+};
+
+const sortComments = (comments: Comment[]): Comment[] => {
+  return [...comments]
+    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+    .map((c) => ({
+      ...c,
+      replies: c.replies ? sortComments(c.replies) : undefined,
+    }));
+};
+
+const handleDeleteTask = async () => {
+  if (!task) return;
+  if (!confirm(`Удалить задачу "${task.title}"? Это действие необратимо.`)) return;
+
+  try {
+    await deleteTaskRequest(task.id);
+    navigate(-1); // возвращаемся на доску
+  } catch (err) {
+    alert('Не удалось удалить задачу. Возможно, у вас нет прав.');
+  }
 };
 
 function CommentNode({
@@ -73,8 +98,19 @@ function CommentNode({
   return (
     <div className="mt-4">
       <div className="flex gap-3">
-        <div className="w-8 h-8 rounded-full bg-primary-light flex items-center justify-center text-primary font-bold text-xs">
-          {comment.author?.login?.slice(0, 2).toUpperCase() || 'U'}
+        <div className="w-8 h-8 rounded-full overflow-hidden bg-primary-light flex items-center justify-center">
+          <img
+            src={getAvatarUrl(comment.author?.id || '')}
+            alt={comment.author?.login}
+            className="w-full h-full object-cover"
+            onError={(e) => {
+              e.currentTarget.style.display = 'none';
+              const fallback = e.currentTarget.parentElement;
+              if (fallback) {
+                fallback.innerHTML = `<span class="text-primary font-bold text-xs">${comment.author?.login?.slice(0, 2).toUpperCase() || 'U'}</span>`;
+              }
+            }}
+          />
         </div>
         <div className="flex-1">
           <div className="flex items-center gap-2">
@@ -202,7 +238,6 @@ export default function TaskDetailPage() {
         let currentTask = taskFromState;
         let currentWorkspaceId = workspaceIdFromState;
 
-        // Если задача не передана в state (например, кликнули по уведомлению)
         if (!currentTask) {
           const workspaces = await getWorkspacesRequest();
           for (const ws of workspaces) {
@@ -223,11 +258,9 @@ export default function TaskDetailPage() {
           return;
         }
 
-        // Загружаем комментарии
         const commentsData = await getCommentsTreeRequest(taskId).catch(() => []);
-        setComments(commentsData);
+        setComments(sortComments(commentsData));
 
-        // Загружаем участников
         if (currentWorkspaceId) {
           const membersData = await getMembersRequest(currentWorkspaceId).catch(() => []);
           setMembers(membersData);
@@ -244,8 +277,33 @@ export default function TaskDetailPage() {
     fetchData();
   }, [taskId, taskFromState, workspaceIdFromState, navigate]);
 
+  useSSE(
+    taskId ? `/api/notifications/task/${taskId}` : '',
+    (data: any) => {
+      console.log('SSE task event:', data);
+      if (!data?.event) return;
+
+      const event = data.event;
+
+      if (event.includes('COMMENT')) {
+        getCommentsTreeRequest(taskId!)
+          .then((data) => setComments(sortComments(data)))
+          .catch(console.error);
+      }
+
+      if (event.includes('TASK')) {
+        if (data.payload?.task) {
+          setTask(data.payload.task);
+        }
+      }
+    },
+    !!taskId
+  );
+
   const myMembership = members.find((m) => m.user.id === currentUser?.id);
   const canModerate = myMembership?.role === 'ADMIN' || myMembership?.role === 'EDITOR';
+  const isObserver = myMembership?.role === 'OBSERVER';
+  const canEditTask = myMembership?.role === 'ADMIN' || myMembership?.role === 'EDITOR';
 
   const handleStatusChange = async (newStatus: TaskStatus) => {
     if (!task) return;
@@ -280,7 +338,7 @@ export default function TaskDetailPage() {
       });
       setNewComment('');
       const commentsData = await getCommentsTreeRequest(taskId);
-      setComments(commentsData);
+      setComments(sortComments(commentsData));
     } catch (err) {
       alert('Не удалось отправить комментарий');
     } finally {
@@ -292,7 +350,7 @@ export default function TaskDetailPage() {
     try {
       await deleteCommentRequest(commentId);
       const updated = await getCommentsTreeRequest(taskId!);
-      setComments(updated);
+      setComments(sortComments(updated));
     } catch (err) {
       alert('Не удалось удалить комментарий');
     }
@@ -302,7 +360,7 @@ export default function TaskDetailPage() {
     try {
       await updateCommentRequest(commentId, content);
       const updated = await getCommentsTreeRequest(taskId!);
-      setComments(updated);
+      setComments(sortComments(updated));
     } catch (err) {
       alert('Не удалось обновить комментарий');
     }
@@ -320,33 +378,53 @@ export default function TaskDetailPage() {
 
   return (
     <div className="max-w-5xl mx-auto">
-      <div className="flex items-center gap-3 mb-6">
-        <button onClick={() => navigate(-1)} className="p-2 hover:bg-gray-100 rounded-lg">
-          <ArrowLeft size={20} />
-        </button>
-        <span className="text-sm text-gray-400">{task.jiraCode}</span>
-        <span className={`text-xs px-2 py-0.5 rounded-full ${STATUS_LABELS[task.status]?.color}`}>
-          {STATUS_LABELS[task.status]?.label}
-        </span>
-      </div>
+<div className="flex items-center gap-3 mb-6">
+  <button onClick={() => navigate(-1)} className="p-2 hover:bg-gray-100 rounded-lg">
+    <ArrowLeft size={20} />
+  </button>
+  <span className="text-sm text-gray-400">{task.jiraCode}</span>
+  <span className={`text-xs px-2 py-0.5 rounded-full ${STATUS_LABELS[task.status]?.color}`}>
+    {STATUS_LABELS[task.status]?.label}
+  </span>
+
+  {/* Кнопка удаления — только для ADMIN/EDITOR */}
+{canEditTask && (
+  <button
+    onClick={handleDeleteTask}
+    className="ml-auto flex items-center gap-1.5 px-3 py-2 bg-red-50 text-red-500 hover:bg-red-500 hover:text-white rounded-lg transition-colors text-sm font-medium"
+    title="Удалить задачу"
+  >
+    <Trash2 size={16} />
+    Удалить
+  </button>
+)}
+</div>
 
       <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-8">
         <h1 className="text-3xl font-bold text-gray-900 mb-6">{task.title}</h1>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8 pb-8 border-b border-gray-100">
+          {/* Статус */}
           <div>
             <label className="block text-xs font-semibold text-gray-400 uppercase mb-2">Статус</label>
-            <select
-              value={task.status}
-              onChange={(e) => handleStatusChange(e.target.value as TaskStatus)}
-              className="w-full p-2 border border-gray-200 rounded-lg focus:ring-2 focus:ring-primary outline-none bg-white text-sm"
-            >
-              <option value="TODO">К выполнению</option>
-              <option value="IN_PROGRESS">В процессе</option>
-              <option value="DONE">Готово</option>
-            </select>
+            {!isObserver ? (
+              <select
+                value={task.status}
+                onChange={(e) => handleStatusChange(e.target.value as TaskStatus)}
+                className="w-full p-2 border border-gray-200 rounded-lg focus:ring-2 focus:ring-primary outline-none bg-white text-sm"
+              >
+                <option value="TODO">К выполнению</option>
+                <option value="IN_PROGRESS">В процессе</option>
+                <option value="DONE">Готово</option>
+              </select>
+            ) : (
+              <div className={`inline-block px-3 py-2 rounded-lg text-sm font-medium ${STATUS_LABELS[task.status]?.color}`}>
+                {STATUS_LABELS[task.status]?.label}
+              </div>
+            )}
           </div>
 
+          {/* Приоритет */}
           <div>
             <label className="block text-xs font-semibold text-gray-400 uppercase mb-2">Приоритет</label>
             <div className={`inline-block px-3 py-2 rounded-lg text-sm font-medium ${PRIORITY_LABELS[task.priority]?.color}`}>
@@ -354,20 +432,27 @@ export default function TaskDetailPage() {
             </div>
           </div>
 
+          {/* Исполнитель */}
           <div>
             <label className="block text-xs font-semibold text-gray-400 uppercase mb-2">Исполнитель</label>
-            <select
-              value={task.assigneeId || ''}
-              onChange={(e) => handleAssigneeChange(e.target.value)}
-              className="w-full p-2 border border-gray-200 rounded-lg focus:ring-2 focus:ring-primary outline-none bg-white text-sm"
-            >
-              <option value="">Не назначен</option>
-              {members.map((m) => (
-                <option key={m.user.id} value={m.user.id}>
-                  {m.user.login}
-                </option>
-              ))}
-            </select>
+            {canEditTask ? (
+              <select
+                value={task.assigneeId || ''}
+                onChange={(e) => handleAssigneeChange(e.target.value)}
+                className="w-full p-2 border border-gray-200 rounded-lg focus:ring-2 focus:ring-primary outline-none bg-white text-sm"
+              >
+                <option value="">Не назначен</option>
+                {members.map((m) => (
+                  <option key={m.user.id} value={m.user.id}>
+                    {m.user.login}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <p className="text-sm text-gray-600 py-2">
+                {task.assignee?.login || 'Не назначен'}
+              </p>
+            )}
           </div>
         </div>
 

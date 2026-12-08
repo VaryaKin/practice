@@ -7,7 +7,7 @@ import {
   updateMemberRoleRequest,
 } from '../api/members';
 import type { WorkspaceMember, WorkspaceRole } from '../api/members';
-import { searchUsersRequest } from '../api/users';
+import { searchUsersRequest, getAvatarUrl } from '../api/users';
 import type { UserShort } from '../api/users';
 
 interface Props {
@@ -49,7 +49,6 @@ export default function WorkspaceMembersModal({ workspaceId, onClose }: Props) {
     try {
       setIsSearching(true);
       const data = await searchUsersRequest(query);
-      // Исключаем тех, кто уже в пространстве
       const filtered = data.filter(
         (u) => !members.some((m) => m.user.id === u.id)
       );
@@ -97,7 +96,6 @@ export default function WorkspaceMembersModal({ workspaceId, onClose }: Props) {
   return (
     <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
       <div className="bg-white rounded-2xl w-full max-w-2xl max-h-[80vh] flex flex-col shadow-2xl">
-        {/* Шапка */}
         <div className="flex justify-between items-center p-6 border-b border-gray-100">
           <h2 className="text-xl font-bold text-gray-900">Участники пространства</h2>
           <button onClick={onClose} className="text-gray-400 hover:text-gray-600">
@@ -149,8 +147,18 @@ export default function WorkspaceMembersModal({ workspaceId, onClose }: Props) {
                   className="flex items-center justify-between p-2 bg-gray-50 rounded-lg"
                 >
                   <div className="flex items-center gap-2">
-                    <div className="w-8 h-8 rounded-full bg-primary-light flex items-center justify-center text-primary text-xs font-bold">
-                      {user.login.slice(0, 2).toUpperCase()}
+                    {/* Аватарка при поиске */}
+                    <div className="w-8 h-8 rounded-full overflow-hidden bg-primary-light flex items-center justify-center">
+                      <img
+                        src={getAvatarUrl(user.id)}
+                        alt={user.login}
+                        className="w-full h-full object-cover"
+                        onError={(e) => {
+                          e.currentTarget.style.display = 'none';
+                          const parent = e.currentTarget.parentElement;
+                          if (parent) parent.innerHTML = `<span class="text-primary font-bold text-xs">${user.login.slice(0, 2).toUpperCase()}</span>`;
+                        }}
+                      />
                     </div>
                     <span className="text-sm font-medium">{user.login}</span>
                   </div>
@@ -186,8 +194,18 @@ export default function WorkspaceMembersModal({ workspaceId, onClose }: Props) {
                   className="flex items-center justify-between p-3 bg-gray-50 rounded-lg"
                 >
                   <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-full bg-primary-light flex items-center justify-center text-primary font-bold">
-                      {member.user.login.slice(0, 2).toUpperCase()}
+                    {/* Аватарка в списке */}
+                    <div className="w-10 h-10 rounded-full overflow-hidden bg-primary-light flex items-center justify-center">
+                      <img
+                        src={getAvatarUrl(member.user.id)}
+                        alt={member.user.login}
+                        className="w-full h-full object-cover"
+                        onError={(e) => {
+                          e.currentTarget.style.display = 'none';
+                          const parent = e.currentTarget.parentElement;
+                          if (parent) parent.innerHTML = `<span class="text-primary font-bold">${member.user.login.slice(0, 2).toUpperCase()}</span>`;
+                        }}
+                      />
                     </div>
                     <div>
                       <p className="font-medium text-gray-800 text-sm">

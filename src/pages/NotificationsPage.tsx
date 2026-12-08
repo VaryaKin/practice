@@ -1,8 +1,8 @@
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { Bell, Shield, Users, CheckSquare, MessageSquare, Check } from 'lucide-react';
 import { parseLoginMessage } from '../utils/parseUserAgent';
 import { useNotificationsStore } from '../store/notificationsStore';
-import { useNavigate } from 'react-router-dom';
 
 const EVENT_ICONS: Record<string, { icon: any; color: string }> = {
   LOGIN: { icon: Shield, color: 'bg-red-100 text-red-600' },
@@ -17,16 +17,11 @@ export default function NotificationsPage() {
 
   const notifications = useNotificationsStore((state) => state.notifications);
   const unreadCount = useNotificationsStore((state) => state.unreadCount);
-  const resetUnread = useNotificationsStore((state) => state.resetUnread);
   const markRead = useNotificationsStore((state) => state.markRead);
   const clearAll = useNotificationsStore((state) => state.clearAll);
 
-  useEffect(() => {
-    resetUnread();
-  }, [resetUnread]);
-
   const filtered = filter === 'unread'
-    ? notifications.filter(n => !n.isRead)
+    ? notifications.filter((n) => !n.isRead)
     : notifications;
 
   const handleClearAll = () => {
@@ -84,7 +79,7 @@ export default function NotificationsPage() {
         </div>
       ) : (
         <div className="space-y-3">
-          {filtered.map(n => {
+          {filtered.map((n) => {
             const typeInfo = EVENT_ICONS[n.event] || EVENT_ICONS.COMMENT;
             const Icon = typeInfo.icon;
 
@@ -120,7 +115,7 @@ export default function NotificationsPage() {
                   {!n.isRead && (
                     <button
                       onClick={(e) => {
-                        e.stopPropagation(); // Чтобы клик по кнопке не открывал задачу
+                        e.stopPropagation();
                         markRead(n.id);
                       }}
                       className="text-xs text-gray-400 hover:text-gray-600 flex items-center gap-1 mt-2"

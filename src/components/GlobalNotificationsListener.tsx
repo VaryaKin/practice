@@ -17,6 +17,7 @@ export default function GlobalNotificationsListener() {
       message: data.payload.message || 'Новое событие',
       createdAt: new Date().toISOString(),
       isRead: false,
+      isRead: data.event === 'LOGIN',
       link, // <-- Передаем ссылку
     });
   });

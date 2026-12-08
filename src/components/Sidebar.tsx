@@ -1,11 +1,14 @@
 import { LayoutDashboard, CheckSquare, FolderKanban, Users, Bell, User } from 'lucide-react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { useNotificationsStore } from '../store/notificationsStore';
+import { useAuthStore } from '../store/authStore';
+import { getAvatarUrl } from '../api/users';
 
 export default function Sidebar() {
   const navigate = useNavigate();
   const location = useLocation();
   const unreadCount = useNotificationsStore((state) => state.unreadCount);
+  const user = useAuthStore((state) => state.user); // <-- ДОБАВЛЕНО
 
   const menuItems = [
     { id: 'dashboard', icon: LayoutDashboard, label: 'Доска', path: '/dashboard' },
@@ -49,7 +52,18 @@ export default function Sidebar() {
       </nav>
 
       <div className="p-4 border-t border-white/10 flex justify-center">
-        <div className="w-10 h-10 rounded-full bg-white/20 border-2 border-white/50"></div>
+        <div className="w-10 h-10 rounded-full overflow-hidden bg-white/20 border-2 border-white/50 flex items-center justify-center">
+          <img
+            src={getAvatarUrl(user?.id || '')}
+            alt={user?.login}
+            className="w-full h-full object-cover"
+            onError={(e) => {
+              e.currentTarget.style.display = 'none';
+              const parent = e.currentTarget.parentElement;
+              if (parent) parent.innerHTML = `<span class="text-white text-sm font-bold">${user?.login?.slice(0, 2).toUpperCase() || 'U'}</span>`;
+            }}
+          />
+        </div>
       </div>
     </aside>
   );

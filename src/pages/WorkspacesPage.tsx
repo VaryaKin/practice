@@ -4,6 +4,8 @@ import { useNavigate } from 'react-router-dom';
 import { getWorkspacesRequest, createWorkspaceRequest } from "../api/workspaces";
 import type { Workspace } from "../api/workspaces";
 import { generateWorkspaceCode } from '../utils/transliterate';
+import { deleteWorkspaceRequest } from '../api/workspaces';
+import { Trash2 } from 'lucide-react';
 
 export default function WorkspacesPage() {
   const navigate = useNavigate();
@@ -41,6 +43,19 @@ export default function WorkspacesPage() {
       setIsLoading(false);
     }
   };
+
+  const handleDeleteWorkspace = async (e: React.MouseEvent, wsId: string, wsName: string) => {
+  e.stopPropagation(); // чтобы не открывалась доска
+  if (!confirm(`Удалить пространство "${wsName}"? Все задачи и комментарии будут удалены.`)) return;
+  
+  try {
+    await deleteWorkspaceRequest(wsId);
+    setWorkspaces(workspaces.filter((w) => w.id !== wsId));
+  } catch (err) {
+    alert('Не удалось удалить пространство. Возможно, у вас нет прав (только ADMIN может удалять).');
+  }
+};
+
 const handleCreate = async () => {
   if (!newName.trim()) return;
   try {
@@ -96,33 +111,45 @@ const handleCreate = async () => {
           <p className="text-gray-400 text-sm mt-2">Создайте первое пространство, чтобы начать работу</p>
         </div>
       ) : (
-        <div className="space-y-4">
-          {workspaces.map((ws) => (
-            <div 
-              key={ws.id} 
-              onClick={() => navigate(`/workspaces/${ws.id}`)}
-              className="bg-white p-5 rounded-xl shadow-sm border border-gray-100 hover:shadow-md transition-shadow cursor-pointer flex items-start gap-4"
-            >
-              <div className="p-3 bg-primary-light rounded-lg">
-                <Folder className="text-primary" size={24} />
-              </div>
-              <div className="flex-1">
-                <div className="flex items-center gap-2 mb-1">
-                  <h3 className="text-lg font-bold text-gray-900">{ws.name}</h3>
-                  <span className="text-xs font-mono bg-gray-100 px-2 py-0.5 rounded text-gray-500">{ws.code}</span>
-                </div>
-                {/* Описание может отсутствовать, поэтому используем опциональную цепочку */}
-                <div className="flex gap-4 text-xs text-gray-400">
-                  {/* ИЗМЕНЕНА ЭТА СТРОКА: membersCount -> _count.members */}
-                  <span className="flex items-center gap-1">
-                    <Users size={14} /> {ws._count?.members || 0} участников
-                  </span>
-                  <span className="flex items-center gap-1"><Calendar size={14} /> Создано {new Date(ws.createdAt).toLocaleDateString('ru-RU')}</span>
-                </div>
-              </div>
-            </div>
-          ))}
+<div className="space-y-4">
+  {workspaces.map((ws) => (
+    <div
+      key={ws.id}
+      onClick={() => navigate(`/workspaces/${ws.id}`)}
+      className="bg-white p-5 rounded-xl shadow-sm border border-gray-100 hover:shadow-md transition-shadow cursor-pointer flex items-start gap-4"
+    >
+      <div className="p-3 bg-primary-light rounded-lg">
+        <Folder className="text-primary" size={24} />
+      </div>
+      <div className="flex-1">
+        <div className="flex items-center gap-2 mb-1">
+          <h3 className="text-lg font-bold text-gray-900">{ws.name}</h3>
+          <span className="text-xs font-mono bg-gray-100 px-2 py-0.5 rounded text-gray-500">
+            {ws.code}
+          </span>
         </div>
+        <div className="flex gap-4 text-xs text-gray-400">
+          <span className="flex items-center gap-1">
+            <Users size={14} /> {ws._count?.members || 0} участников
+          </span>
+          <span className="flex items-center gap-1">
+            <Calendar size={14} /> Создано{' '}
+            {new Date(ws.createdAt).toLocaleDateString('ru-RU')}
+          </span>
+        </div>
+      </div>
+
+      {/* Кнопка удаления */}
+      <button
+        onClick={(e) => handleDeleteWorkspace(e, ws.id, ws.name)}
+        className="p-2 text-gray-300 hover:text-red-500 hover:bg-red-50 rounded-lg transition-colors"
+        title="Удалить пространство"
+      >
+        <Trash2 size={18} />
+      </button>
+    </div>
+  ))}
+</div>
       )}
 
       {/* Модалка создания */}

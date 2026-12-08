@@ -4,6 +4,9 @@ import { Plus, ArrowLeft, Loader2, GripVertical, Users } from 'lucide-react';
 import { getTasksRequest, createTaskRequest, updateTaskRequest } from '../api/tasks';
 import type { Task, TaskStatus } from '../api/tasks';
 import WorkspaceMembersModal from '../components/WorkspaceMembersModal';
+import { getMembersRequest } from '../api/members';
+import type { WorkspaceMember } from '../api/members';
+import { useAuthStore } from '../store/authStore';
 
 import {
   DndContext,
@@ -63,7 +66,7 @@ const customCollisionDetection = (args: any) => {
   return intersections;
 };
 
-function SortableTaskCard({ task, workspaceId }: { task: Task; workspaceId: string }) {
+function SortableTaskCard({ task, workspaceId, canDrag }: { task: Task; workspaceId: string; canDrag: boolean }) {
   const navigate = useNavigate();
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: task.id });
   
@@ -89,14 +92,16 @@ function SortableTaskCard({ task, workspaceId }: { task: Task; workspaceId: stri
       <h3 className="font-semibold text-gray-800 text-sm">{task.title}</h3>
       {task.description && <p className="text-xs text-gray-400 line-clamp-2">{task.description}</p>}
       
-      <div 
-        {...attributes} 
-        {...listeners} 
-        onClick={(e) => e.stopPropagation()}
-        className="mt-2 pt-2 border-t border-gray-50 flex items-center justify-center text-gray-300 hover:text-primary cursor-grab active:cursor-grabbing"
-      >
-        <GripVertical size={16} />
-      </div>
+      {canDrag && (
+        <div 
+          {...attributes} 
+          {...listeners} 
+          onClick={(e) => e.stopPropagation()}
+          className="mt-2 pt-2 border-t border-gray-50 flex items-center justify-center text-gray-300 hover:text-primary cursor-grab active:cursor-grabbing"
+        >
+          <GripVertical size={16} />
+        </div>
+      )}
     </div>
   );
 }
@@ -117,13 +122,13 @@ function Column({ col, tasks, children }: { col: typeof COLUMNS[0]; tasks: Task[
 export default function WorkspaceBoardPage() {
   const { id: workspaceId } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const currentUser = useAuthStore((state) => state.user);
 
   const [tasks, setTasks] = useState<Task[]>([]);
+  const [members, setMembers] = useState<WorkspaceMember[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [activeTask, setActiveTask] = useState<Task | null>(null);
-  
-  // ✅ ПРАВИЛЬНОЕ МЕСТО ДЛЯ ХУКА
   const [isMembersModalOpen, setIsMembersModalOpen] = useState(false);
 
   const [newTitle, setNewTitle] = useState('');
@@ -131,13 +136,20 @@ export default function WorkspaceBoardPage() {
   const [newPriority, setNewPriority] = useState('MEDIUM');
   const [isCreating, setIsCreating] = useState(false);
 
+  const myMembership = members.find((m) => m.user.id === currentUser?.id);
+  const isObserver = myMembership?.role === 'OBSERVER';
+  const canCreateTask = myMembership?.role === 'ADMIN' || myMembership?.role === 'EDITOR';
+
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
     useSensor(KeyboardSensor)
   );
 
   useEffect(() => {
-    if (workspaceId) fetchTasks();
+    if (workspaceId) {
+      fetchTasks();
+      getMembersRequest(workspaceId).then(setMembers).catch(console.error);
+    }
   }, [workspaceId]);
 
   const fetchTasks = async () => {
@@ -174,11 +186,13 @@ export default function WorkspaceBoardPage() {
   };
 
   const handleDragStart = (event: DragStartEvent) => {
+    if (isObserver) return;
     const task = tasks.find(t => t.id === event.active.id);
     if (task) setActiveTask(task);
   };
 
   const handleDragOver = (event: DragOverEvent) => {
+    if (isObserver) return;
     const { active, over } = event;
     if (!over) return;
     const activeId = active.id;
@@ -204,6 +218,7 @@ export default function WorkspaceBoardPage() {
   };
 
   const handleDragEnd = async (event: DragEndEvent) => {
+    if (isObserver) return;
     const activeTaskObj = activeTask;
     setActiveTask(null);
     const { active, over } = event;
@@ -247,9 +262,11 @@ export default function WorkspaceBoardPage() {
           >
             <Users size={18} /> Участники
           </button>
-          <button onClick={() => setIsModalOpen(true)} className="bg-primary hover:bg-primary-hover text-white px-5 py-2.5 rounded-lg flex items-center gap-2 font-semibold">
-            <Plus size={20} /> Создать задачу
-          </button>
+          {canCreateTask && (
+            <button onClick={() => setIsModalOpen(true)} className="bg-primary hover:bg-primary-hover text-white px-5 py-2.5 rounded-lg flex items-center gap-2 font-semibold">
+              <Plus size={20} /> Создать задачу
+            </button>
+          )}
         </div>
       </div>
 
@@ -267,7 +284,14 @@ export default function WorkspaceBoardPage() {
               <Column key={col.id} col={col} tasks={colTasks}>
                 <SortableContext items={colTasks.map(t => t.id)} strategy={verticalListSortingStrategy}>
                   <div className="space-y-3 min-h-[200px]">
-                    {colTasks.map(task => <SortableTaskCard key={task.id} task={task} workspaceId={workspaceId!} />)}
+                    {colTasks.map(task => (
+                      <SortableTaskCard
+                        key={task.id}
+                        task={task}
+                        workspaceId={workspaceId!}
+                        canDrag={!isObserver}
+                      />
+                    ))}
                     {colTasks.length === 0 && (
                       <p className="text-sm text-gray-400 text-center py-8">Перетащите сюда задачу</p>
                     )}
@@ -288,7 +312,6 @@ export default function WorkspaceBoardPage() {
         </DragOverlay>
       </DndContext>
 
-      {/* Модалка создания задачи */}
       {isModalOpen && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
           <div className="bg-white p-6 rounded-2xl w-full max-w-md shadow-2xl">
@@ -322,7 +345,6 @@ export default function WorkspaceBoardPage() {
         </div>
       )}
 
-      {/* ✅ Модалка участников */}
       {isMembersModalOpen && (
         <WorkspaceMembersModal
           workspaceId={workspaceId!}

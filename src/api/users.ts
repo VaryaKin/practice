@@ -7,8 +7,7 @@ export interface UserShort {
 }
 
 // Поиск пользователей по логину
-// В Swagger: GET /users (Получить список пользователей по логину)
-// Параметр может называться ?login=... или ?search=...
+// В Swagger: GET /users (Получить список пользователей по логину).
 export const searchUsersRequest = async (query: string) => {
   const { data } = await apiClient.get<UserShort[]>('/users', {
     params: { login: query }, // если не сработает — попробуем ?search=query
@@ -26,8 +25,6 @@ export const uploadAvatarRequest = async (file: File) => {
   return data;
 };
 
-// URL для отображения аватарки
-// В ТЗ: http://IP/users/ID/avatar
 export const getAvatarUrl = (userId: string) => {
-  return `http://136.234.178.191/users/${userId}/avatar`;
+  return `/api/users/${userId}/avatar`;
 };

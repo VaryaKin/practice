@@ -6,15 +6,13 @@ export interface DisplayNotification {
   message: string;
   createdAt: string;
   isRead: boolean;
-    link?: string;
+  link?: string;
 }
 
 interface NotificationsState {
   unreadCount: number;
   notifications: DisplayNotification[];
   addNotification: (notif: DisplayNotification) => void;
-  incrementUnread: () => void;
-  resetUnread: () => void;
   markRead: (id: string) => void;
   clearAll: () => void;
 }
@@ -29,24 +27,28 @@ const loadFromStorage = (): DisplayNotification[] => {
   }
 };
 
+const countUnread = (notifications: DisplayNotification[]) =>
+  notifications.filter((n) => !n.isRead).length;
+
 export const useNotificationsStore = create<NotificationsState>((set) => ({
-  unreadCount: 0,
   notifications: loadFromStorage(),
+  unreadCount: countUnread(loadFromStorage()),
 
-  addNotification: (notif) => set((state) => {
-    const updated = [notif, ...state.notifications].slice(0, 50);
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
-    return { notifications: updated, unreadCount: state.unreadCount + 1 };
-  }),
+  addNotification: (notif) =>
+    set((state) => {
+      const updated = [notif, ...state.notifications].slice(0, 50);
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
+      return { notifications: updated, unreadCount: countUnread(updated) };
+    }),
 
-  incrementUnread: () => set((state) => ({ unreadCount: state.unreadCount + 1 })),
-  resetUnread: () => set({ unreadCount: 0 }),
-
-  markRead: (id) => set((state) => {
-    const updated = state.notifications.map(n => n.id === id ? { ...n, isRead: true } : n);
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
-    return { notifications: updated };
-  }),
+  markRead: (id) =>
+    set((state) => {
+      const updated = state.notifications.map((n) =>
+        n.id === id ? { ...n, isRead: true } : n
+      );
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
+      return { notifications: updated, unreadCount: countUnread(updated) };
+    }),
 
   clearAll: () => {
     localStorage.removeItem(STORAGE_KEY);
